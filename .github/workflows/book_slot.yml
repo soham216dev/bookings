@@ -1,0 +1,55 @@
+name: Daily Sports Booking
+
+# Cron fires at 10:50 PM UTC = 4:20 AM IST (UTC+5:30).
+# This gives a 40-minute buffer before booking time (5:00 AM IST).
+# Even if GitHub Actions is 30+ minutes late, the script still starts
+# before 5:00 AM IST and waits until BOOKING_TIME (23:30 UTC = 5:00 AM IST).
+# If the cron fires after 23:30 UTC for any reason, the script detects it
+# was within 45 minutes and proceeds immediately instead of waiting 24 hours.
+on:
+  schedule:
+    - cron: '50 22 * * *'   # 22:50 UTC = 4:20 AM IST
+  workflow_dispatch:          # Allows manual trigger via the "Run workflow" button
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  book-slot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60       # Must be ≥55 min: ~5 min setup + 40 min wait (22:50→23:30 UTC) + ~10 min booking buffer
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright requests
+          python -m playwright install --with-deps chromium
+
+      - name: Run Booking Script
+        env:
+          BOOKING_EMAIL: ${{ secrets.BOOKING_EMAIL }}
+          BOOKING_PASSWORD: ${{ secrets.BOOKING_PASSWORD }}
+          BOOKING_SLOT: ${{ secrets.BOOKING_SLOT }}
+          HEADLESS: "1"
+          # GitHub Actions runners run in UTC.
+          # 5:00 AM IST = 23:30:00 UTC.
+          # Cron starts at 22:50 UTC (4:20 AM IST), giving 40 min buffer for setup.
+          BOOKING_TIME: "23:30:00"
+        run: python automation_script.py
+
+      - name: Upload Debug Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-screenshots
+          path: /tmp/screenshot_*.png
+          if-no-files-found: warn
+          retention-days: 3
